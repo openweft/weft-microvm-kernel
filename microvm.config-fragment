@@ -67,6 +67,12 @@ CONFIG_CGROUP_FREEZER=y
 CONFIG_CGROUP_DEVICE=y
 CONFIG_CGROUP_CPUACCT=y
 CONFIG_CGROUP_BPF=y
+# CGROUP_BPF depends on BPF_SYSCALL, which the cloud base config turns off;
+# without it olddefconfig drops CGROUP_BPF, and cgroup v2 has no device
+# controller (runc/crun attach a BPF_PROG_TYPE_CGROUP_DEVICE program).
+# Unprivileged bpf() stays off by default.
+CONFIG_BPF_SYSCALL=y
+CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
 CONFIG_NAMESPACES=y
 CONFIG_PID_NS=y
 CONFIG_NET_NS=y
