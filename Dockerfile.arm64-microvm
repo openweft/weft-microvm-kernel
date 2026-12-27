@@ -71,7 +71,8 @@ RUN make ARCH=arm64 defconfig \
 # Every option the microvm fragment sets must survive into the resolved
 # .config (WireGuard, FUSE/virtio-fs, 9p, cgroups, namespaces), or the
 # build fails here instead of shipping a kernel that lacks it.
-RUN missing="$(grep -E '^CONFIG_[A-Za-z0-9_]+=[ym]$' /build/microvm.config-fragment \
+RUN test -s .config \
+ && missing="$(grep -E '^CONFIG_[A-Za-z0-9_]+=[ym]$' /build/microvm.config-fragment \
       | grep -vxF -f .config || true)" \
  && if [ -n "$missing" ]; then \
       echo "olddefconfig dropped options from microvm.config-fragment:"; \
