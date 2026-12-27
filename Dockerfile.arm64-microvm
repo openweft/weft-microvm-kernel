@@ -20,6 +20,10 @@
 FROM debian:bookworm-slim AS build
 
 ARG LINUX_VERSION=7.0.8
+# SHA-256 of linux-${LINUX_VERSION}.tar.xz, from kernel.org's signed
+# https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc.
+# Bump it together with LINUX_VERSION: the build refuses a mismatch.
+ARG LINUX_SHA256=1945afb22c9f4f7c78d971210f3bbb7deb09f5d8c41a38bfac772de25f6dcb22
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -38,6 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 
 RUN wget -q "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${LINUX_VERSION}.tar.xz" \
+ && echo "${LINUX_SHA256}  linux-${LINUX_VERSION}.tar.xz" | sha256sum -c - \
  && tar -xf "linux-${LINUX_VERSION}.tar.xz" \
  && rm "linux-${LINUX_VERSION}.tar.xz"
 
@@ -61,6 +66,18 @@ RUN make ARCH=arm64 defconfig \
  && cat /build/cloud-arm64.config >> .config \
  && cat /build/microvm.config-fragment >> .config \
  && make ARCH=arm64 olddefconfig
+
+# olddefconfig silently drops an option whose dependencies are unmet.
+# Every option the microvm fragment sets must survive into the resolved
+# .config (WireGuard, FUSE/virtio-fs, 9p, cgroups, namespaces), or the
+# build fails here instead of shipping a kernel that lacks it.
+RUN missing="$(grep -E '^CONFIG_[A-Za-z0-9_]+=[ym]$' /build/microvm.config-fragment \
+      | grep -vxF -f .config || true)" \
+ && if [ -n "$missing" ]; then \
+      echo "olddefconfig dropped options from microvm.config-fragment:"; \
+      echo "$missing"; \
+      exit 1; \
+    fi
 
 # Produce the raw Image (no EFI stub, no ZBOOT compression — vz's
 # LinuxBootLoader doesn't need either, it takes the bare arm64 boot

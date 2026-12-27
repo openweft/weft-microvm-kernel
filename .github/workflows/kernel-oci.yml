@@ -57,21 +57,22 @@ jobs:
           install -D out/weft-microvm/kernel "$GITHUB_WORKSPACE/stage/Image"
           # Carry the exact config that produced this Image for provenance.
           cp .build-ctx/microvm.config-fragment "$GITHUB_WORKSPACE/stage/microvm.config-fragment"
-          # Confirm WireGuard actually landed in the merged .config if the
-          # build emitted one (defence against a silently-dropped option).
-          if [ -f .build-ctx/.config ]; then
-            grep -q '^CONFIG_WIREGUARD=y' .build-ctx/.config \
-              || { echo "::error::CONFIG_WIREGUARD missing from built .config"; exit 1; }
-          fi
+          # That every fragment option (CONFIG_WIREGUARD included) survived
+          # olddefconfig is checked inside the Dockerfile: the resolved
+          # .config never leaves the build, so it cannot be checked here.
           ls -lh "$GITHUB_WORKSPACE/stage/"
 
       - name: Install ORAS
         uses: oras-project/setup-oras@v1
 
       - name: Log in to GHCR
+        # Values reach the script through the environment, never through
+        # ${{ }} interpolation into the script text.
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" \
-            | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf '%s' "$GHCR_TOKEN" \
+            | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Push kernel as an OCI artifact
         working-directory: stage
@@ -82,7 +83,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          repo="ghcr.io/${{ github.repository_owner }}/weft-microvm-kernel"
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER}/weft-microvm-kernel"
           tag="${INPUT_TAG:-}"
           [ -n "$tag" ] || tag="arm64-${GITHUB_SHA::12}"
           if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
@@ -91,7 +92,7 @@ jobs:
           fi
           oras push "${repo}:${tag}" \
             --artifact-type "${ARTIFACT_TYPE}" \
-            --annotation "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --annotation "dev.openweft.kernel.arch=arm64" \
             "Image:${IMAGE_MEDIATYPE}" \
