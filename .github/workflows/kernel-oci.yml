@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: read
-  packages: write   # push to ghcr.io
 
 env:
   # artifactType + layer mediaType identify this as a weft microVM kernel,
@@ -33,6 +32,9 @@ env:
 jobs:
   build-publish:
     runs-on: ubuntu-24.04-arm   # native aarch64 → no emulation
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
     steps:
       - name: Check out weft-microvm-kernel
         uses: actions/checkout@v7
@@ -73,11 +75,20 @@ jobs:
 
       - name: Push kernel as an OCI artifact
         working-directory: stage
+        # The dispatch input reaches the script through the environment,
+        # never through ${{ }} interpolation, so it cannot inject commands;
+        # it must also be a valid OCI tag before it names an artifact.
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${{ github.repository_owner }}/weft-microvm-kernel"
-          tag="${{ inputs.tag }}"
+          tag="${INPUT_TAG:-}"
           [ -n "$tag" ] || tag="arm64-${GITHUB_SHA::12}"
+          if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "::error::not a valid OCI tag: refusing to publish"
+            exit 1
+          fi
           oras push "${repo}:${tag}" \
             --artifact-type "${ARTIFACT_TYPE}" \
             --annotation "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
