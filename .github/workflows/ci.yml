@@ -1,0 +1,75 @@
+# Pull-request checks.
+#
+# The publish workflow (kernel-oci.yml) runs only on a `v*` tag or by hand,
+# logs in to ghcr.io and pushes with oras. Nothing ran on a pull request, so a
+# change arrived with zero checks, and "nothing failed" is not "everything
+# passed".
+#
+# This workflow never logs in, holds no secret and pushes nothing, so it is
+# safe on any pull request, a fork's included. The kernel job runs the same
+# `task arm64-microvm` build as the release, on the same native arm64 runner,
+# and stops before the push.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: renovate.json validates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Same validator and pin as openweft/.github's own CI. A top-level
+      # `extends` is not resolved by the validator; openweft/.github checks
+      # that its preset exists.
+      - name: Renovate config validates
+        run: npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json
+
+      # Proves the step above can still fail.
+      - name: The validator still rejects a bad config
+        run: |
+          bad="$(mktemp -d)"
+          printf '{"thisOptionDoesNotExist": true}\n' > "$bad/renovate.json"
+          cd "$bad"
+          if npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json; then
+            echo "SELF-TEST FAILED: the validator accepted an unknown option."
+            exit 1
+          fi
+          echo "self-test ok: the validator rejects what it should"
+
+  kernel:
+    name: kernel builds (arm64, not pushed)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ github.token }}
+
+      - name: Build the microVM kernel
+        env:
+          XDG_DATA_HOME: ${{ github.workspace }}/out
+        run: |
+          set -euo pipefail
+          task arm64-microvm
+          test -s out/weft-microvm/kernel
